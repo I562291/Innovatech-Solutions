@@ -707,6 +707,20 @@ resource "aws_security_group" "application_sg"{ # security group for the central
     security_groups = [aws_security_group.hr_alb_SG.id]
   }
 
+  ingress {
+    from_port   = 8472
+    to_port     = 8472
+    protocol    = "udp"
+    self = true
+  }
+  
+  egress {
+    from_port   = 8472
+    to_port     = 8472
+    protocol    = "udp"
+    self = true
+  }
+
   ingress { # for hr application (loadbalancer --> application)
     from_port   = 443
     to_port     = 443
@@ -744,14 +758,14 @@ resource "aws_security_group" "application_sg"{ # security group for the central
   }
 
   ingress { # the control plane can communicate with the workers on port 6443
-    from_port = 6443
+    from_port = 6443 # control plane port
     to_port = 6443
     protocol = "tcp"
     self = true
   }
 
   ingress { # so that the control plane can communicate with the workers via agents using port 10250
-    from_port = 10250
+    from_port = 10250 # agent port
     to_port = 10250
     protocol = "tcp"
     self = true
@@ -765,14 +779,14 @@ resource "aws_security_group" "application_sg"{ # security group for the central
   }
 
   egress { # the workers can communicate with the control plane on port 6443
-    from_port = 6443
+    from_port = 6443 # control plane port
     to_port   = 6443
     protocol  = "tcp"
     self      = true
 }
 
 egress {
-  from_port = 10250
+  from_port = 10250 # agent port
   to_port   = 10250
   protocol  = "tcp"
   self      = true
