@@ -11,14 +11,14 @@ concurrency:
   group: device-enrollment
   cancel-in-progress: false
 
-permissions:
-  contents: write
+permissions: # wat mag de workflow allemaal doen
+  contents: write # dit betekent dat de workflow de repository kan updaten (prometheus.yml) en pushen naar de main branch
 
 env: # dit is de input die we meegeven aan de workflow, deze wordt gebruikt in de jobs
   DEVICE_IP: ${{ inputs.ip }}
 
 jobs:
-  ansible_add_target_to_inventory:
+  ansible_device_enrollment: 
     name: Add device to Ansible inventory
     runs-on: self-hosted
 
@@ -28,32 +28,13 @@ jobs:
         with:
           ref: main # hiermee zorgen we dat we altijd de main branch gebruiken, ook als er een andere branch wordt gebruikt om de workflow te triggeren
 
-      - name: Validate IP address
+      - name: Validate IP address # hiermee kunnen we controleren of het een echte IP address is of niet
         run: |
           python3 -c 'import ipaddress, os; ipaddress.IPv4Address(os.environ["DEVICE_IP"])'
 
-      - name: Add device to inventory
+      - name: Create temporary Ansible inventory
         run: |
-          if ! grep -qF "$DEVICE_IP ansible_user=student" ansible/inventory.ini; then
-            sed -i "/^\[onpremise\]/a $DEVICE_IP ansible_user=student" ansible/inventory.ini
-
-            git config user.name "github-actions"
-            git config user.email "github-actions@users.noreply.github.com"
-            git add ansible/inventory.ini
-            git commit -m "Add device $DEVICE_IP to inventory"
-            git push
-          fi
-
-  ansible_device_enrollment:
-    name: Apply security baseline
-    runs-on: self-hosted
-    needs: [ansible_add_target_to_inventory]
-
-    steps:
-      - name: Checkout updated repository
-        uses: actions/checkout@v4
-        with:
-          ref: main
+          echo "$DEVICE_IP ansible_user=student" > ansible/temp_inventory.ini
 
       - name: Run Ansible playbook
         env:
@@ -61,9 +42,13 @@ jobs:
           ANSIBLE_SSH_COMMON_ARGS: "-o StrictHostKeyChecking=accept-new"
         run: |
           ansible-playbook \
-            -i ansible/inventory.ini \
+            -i ansible/temp_inventory.ini \
             -e "device_ip=$DEVICE_IP" \
             ansible/playbook_device_enrollement.yml
+
+      - name: Remove temporary inventory # zodat we geen oude inventory files hebben liggen
+        if: always()
+        run: rm -f ansible/temp_inventory.ini
 
   prometheus_add_target:
     name: Add device to Prometheus
@@ -76,10 +61,10 @@ jobs:
         with:
           ref: main
 
-      - name: Add Prometheus target
+      - name: Add device to Prometheus targets
         run: |
           if ! grep -qF "\"$DEVICE_IP:9100\"" monitoring/prometheus.yml; then
-            printf '\n  - job_name: "device-%s"\n    static_configs:\n      - targets: ["%s:9100"]\n' "$DEVICE_IP" "$DEVICE_IP" >> monitoring/prometheus.yml
+            echo "          - \"$DEVICE_IP:9100\"" >> monitoring/prometheus.yml
 
             git config user.name "github-actions"
             git config user.email "github-actions@users.noreply.github.com"
@@ -90,5 +75,8 @@ jobs:
 
       - name: Update Prometheus server
         run: |
-          ssh -i ~/.ssh/innovatech-vpn ec2-user@grafana.innovatech.internal \
+          ssh-keygen -R grafana.innovatech.internal
+
+          ssh -o StrictHostKeyChecking=accept-new \
+            -i ~/.ssh/innovatech-vpn ec2-user@grafana.innovatech.internal \
             'cd /opt/innovatech && sudo git pull && sudo docker restart prometheus'
