@@ -19,7 +19,7 @@ def get_cognito_client_id(): # voor de client id van application
 
 def trigger_github_workflow(ip_address): # github api for triggering the workflow
     url = "https://api.github.com/repos/I562291/Innovatech-Solutions/actions/workflows/device_enrollment.yml/dispatches"
-    data = json.dumps({"ref": "main", "inputs": {"ip": ip_address}}).encode()
+    data = json.dumps({"ref": "main", "inputs": {"ip": ip_address}}).encode() # we geven het Ip adress door aan de workflow die getriggered gaat worden
     request = urllib.request.Request(url, data=data, method="POST", headers={
         "Authorization": f"Bearer {git_token}", # login using the token
     })

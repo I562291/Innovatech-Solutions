@@ -1,0 +1,126 @@
+---
+# Device enrollment: security baseline voor nieuwe Ubuntu company devices
+- name: Device enrollment (security baseline)
+  hosts: all
+  become: true
+
+  vars:
+    runner_ip: 192.168.1.11               # self-hosted runner (mag SSH)
+    monitoring_network: 10.0.3.0/24       # Prometheus (mag node exporter scrapen)
+    log_server: grafana.innovatech.internal
+    log_port: 514                         # Alloy syslog TCP
+    disabled_services: [cups, avahi-daemon, bluetooth]
+    removed_packages: [telnetd, rsh-server, vsftpd]   # onveilige oude protocollen
+
+  tasks:
+    # 1. System updates
+    - name: Install latest security updates
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: dist
+
+    - name: Install baseline packages
+      ansible.builtin.apt:
+        name:
+          - ufw
+          - clamav
+          - clamav-freshclam
+          - libpam-pwquality
+          - rsyslog
+          - prometheus-node-exporter
+        state: present
+
+    # 2. Firewall (UFW)
+    - name: Allow SSH from runner only
+      community.general.ufw:
+        rule: allow
+        port: "22"
+        proto: tcp
+        src: "{{ runner_ip }}"
+
+    - name: Allow node exporter from monitoring network only
+      community.general.ufw:
+        rule: allow
+        port: "9100"
+        proto: tcp
+        src: "{{ monitoring_network }}"
+
+    - name: Enable UFW, deny incoming by default
+      community.general.ufw:
+        state: enabled
+        default: deny
+        direction: incoming
+
+    # 3. SSH security
+    # 01- zodat het vóór cloud-init configs komt (eerste waarde wint)
+    - name: Harden SSH
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/01-hardening.conf
+        content: |
+          PermitRootLogin no
+          PasswordAuthentication no
+        mode: "0644"
+        validate: sshd -t -f %s
+      notify: Restart ssh
+
+    # 4. Disable unnecessary services
+    - name: Disable unnecessary services
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      loop: "{{ disabled_services }}"
+      failed_when: false   # service bestaat niet op elk device
+
+    - name: Remove insecure legacy servers (telnet, rsh, ftp)
+      ansible.builtin.apt:
+        name: "{{ removed_packages }}"
+        state: absent
+        purge: true
+
+    # 5. Password policy
+    - name: Set password complexity
+      ansible.builtin.lineinfile:
+        path: /etc/security/pwquality.conf
+        regexp: "^#?\\s*{{ item.key }}\\s*="
+        line: "{{ item.key }} = {{ item.value }}"
+      loop:
+        - { key: minlen, value: 12 }
+        - { key: minclass, value: 3 }
+
+    # 6. Log forwarding (syslog TCP naar Alloy)
+    - name: Forward logs to monitoring server
+      ansible.builtin.copy:
+        dest: /etc/rsyslog.d/90-forward.conf
+        content: "*.* @@{{ log_server }}:{{ log_port }}\n"
+        mode: "0644"
+      notify: Restart rsyslog
+
+    # 7. Zorg dat ClamAV-updates en node exporter draaien
+    - name: Ensure services are running
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop:
+        - clamav-freshclam
+        - prometheus-node-exporter
+
+    # 8. Dagelijkse virusscan (resultaat gaat altijd via syslog naar Grafana)
+    - name: Schedule daily ClamAV scan
+      ansible.builtin.cron:
+        name: daily clamav scan
+        hour: "3"
+        minute: "0"
+        job: 'out=$(clamscan -r -i /home 2>&1); if [ $? -eq 0 ]; then logger -t clamscan "Virus scan succeeded. No viruses found!"; else echo "$out" | logger -t clamscan; fi'
+
+  handlers:
+    - name: Restart ssh
+      ansible.builtin.service:
+        name: ssh
+        state: restarted
+
+    - name: Restart rsyslog
+      ansible.builtin.service:
+        name: rsyslog
+        state: restarted

@@ -1,36 +1,94 @@
 name: Device Enrollment
 
-on: 
-    workflow_dispatch:
+on:
+  workflow_dispatch:
+    inputs:
+      ip:
+        required: true
+        type: string
 
 concurrency:
   group: device-enrollment
   cancel-in-progress: false
 
+permissions:
+  contents: write
+
+env: # dit is de input die we meegeven aan de workflow, deze wordt gebruikt in de jobs
+  DEVICE_IP: ${{ inputs.ip }}
+
 jobs:
-  update:
-    name: Enroll devices
+  ansible_add_target_to_inventory:
+    name: Add device to Ansible inventory
     runs-on: self-hosted
 
     steps:
-      - name: Checkout repository # repo checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: main # hiermee zorgen we dat we altijd de main branch gebruiken, ook als er een andere branch wordt gebruikt om de workflow te triggeren
 
-      - name: Run Ansible updates
-        env: 
-          ANSIBLE_SUDO_PASSWORD: ${{ secrets.ANSIBLE_SUDO_PASSWORD }}
-          ANSIBLE_SSH_COMMON_ARGS: "-o StrictHostKeyChecking=accept-new" # hiermee kan ik ervoor zorgen dat de ssh key van de host automatisch wordt geaccepteerd
+      - name: Validate IP address
         run: |
-          set -Eeuo pipefail
+          python3 -c 'import ipaddress, os; ipaddress.IPv4Address(os.environ["DEVICE_IP"])'
+
+      - name: Add device to inventory
+        run: |
+          if ! grep -qF "$DEVICE_IP ansible_user=student" ansible/inventory.ini; then
+            sed -i "/^\[onpremise\]/a $DEVICE_IP ansible_user=student" ansible/inventory.ini
+
+            git config user.name "github-actions"
+            git config user.email "github-actions@users.noreply.github.com"
+            git add ansible/inventory.ini
+            git commit -m "Add device $DEVICE_IP to inventory"
+            git push
+          fi
+
+  ansible_device_enrollment:
+    name: Apply security baseline
+    runs-on: self-hosted
+    needs: [ansible_add_target_to_inventory]
+
+    steps:
+      - name: Checkout updated repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Run Ansible playbook
+        env:
+          ANSIBLE_SUDO_PASSWORD: ${{ secrets.ANSIBLE_SUDO_PASSWORD }}
+          ANSIBLE_SSH_COMMON_ARGS: "-o StrictHostKeyChecking=accept-new"
+        run: |
           ansible-playbook \
             -i ansible/inventory.ini \
-            ansible/playbook.yml
-      
-      # the lines below are used to test sudo on each machine
-      # - name: Test Ansible sudo
-      #   run: |
-      #     ansible aws \
-      #       -i ansible/inventory.ini \
-      #       -m ansible.builtin.command \
-      #       -a "whoami" \
-      #       --become
+            -e "device_ip=$DEVICE_IP" \
+            ansible/playbook_device_enrollement.yml
+
+  prometheus_add_target:
+    name: Add device to Prometheus
+    runs-on: self-hosted
+    needs: [ansible_device_enrollment]
+
+    steps:
+      - name: Checkout updated repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Add Prometheus target
+        run: |
+          if ! grep -qF "\"$DEVICE_IP:9100\"" monitoring/prometheus.yml; then
+            printf '\n  - job_name: "device-%s"\n    static_configs:\n      - targets: ["%s:9100"]\n' "$DEVICE_IP" "$DEVICE_IP" >> monitoring/prometheus.yml
+
+            git config user.name "github-actions"
+            git config user.email "github-actions@users.noreply.github.com"
+            git add monitoring/prometheus.yml
+            git commit -m "Add monitoring target $DEVICE_IP"
+            git push
+          fi
+
+      - name: Update Prometheus server
+        run: |
+          ssh -i ~/.ssh/innovatech-vpn ec2-user@grafana.innovatech.internal \
+            'cd /opt/innovatech && sudo git pull && sudo docker restart prometheus'
