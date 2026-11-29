@@ -39,10 +39,18 @@ def get_session_secret():
     )
     return response['Parameter']['Value']
 
+def get_default_password(): # dit is normaal gesproken niet veilig, maar omdat er geen requirements zijn voor wachtwoorden hou ik dit simpel in dit project.
+    response = ssm_client.get_parameter(
+        Name='/innovatech/cognito/password',
+        WithDecryption=True
+    )
+    return response['Parameter']['Value']
+
 USER_POOL_ID = get_user_pool_id() # we slaan het userpool id op in een variabele zodat we het later kunnen gebruiken bij het aanmaken van een gebruiker en het toevoegen aan de juiste groep. 
 CLIENT_ID = get_cognito_client_id()
 CLIENT_SECRET = get_cognito_client_secret()
 SESSION_SECRET = get_session_secret()
+DEFAULT_PASSWORD = get_default_password()
 
 app = Flask(__name__)
 app.secret_key = SESSION_SECRET
@@ -118,6 +126,7 @@ def onboard():
             
         client.admin_create_user(UserPoolId=USER_POOL_ID, Username=name) # hier maken we een nieuwe gebruiker aan in cognito
         client.admin_add_user_to_group(UserPoolId=USER_POOL_ID, Username=name, GroupName=role) # hiermee voegen we de gebruiker toe aan de juiste groep in Cognito op basis van hun rol.
+        client.admin_set_user_password(UserPoolId=USER_POOL_ID, Username=name, Password=DEFAULT_PASSWORD, Permanent=True) # we zetten het wachtwoord van de gebruiker op een standaard wachtwoord zodat ze kunnen inloggen.
 
         try:
             db_connection.onboard_employee(name, role, ip_address)
@@ -127,7 +136,7 @@ def onboard():
             trigger_github_workflow(ip_address) # trigger de workflow, voor de return zodat hij niet stopt als de db functie niet werkt.
         except Exception as e:
             abort(500, description=f"Error triggering GitHub workflow: {str(e)}")
-        if "admin" in groups:
+        if "admin" in groups: # als admin de role is dan geef admin page terug, anders geef hr page terug.
             return redirect(url_for("admin"))
         return redirect(url_for("hr"))
 

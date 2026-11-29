@@ -1994,16 +1994,20 @@ resource "aws_iam_policy" "node_workers_policy" {
                     "cognito-idp:AdminRemoveUserFromGroup",
                     "cognito-idp:AdminUpdateUserAttributes", # dit is bedoelt om de node workers de mogelijkheid te geven om gebruikers te beheren in de cognito user pool als dat nodig is
                     "cognito-idp:AdminListGroupsForUser",
-                    "cognito-idp:ListUserPools" # so that the node workers can automatically find the userpool id and use it through boto3
+                    "cognito-idp:ListUserPools", # so that the node workers can automatically find the userpool id and use it through boto3
+                    "cognito-idp:AdminSetUserPassword"
         ]
         "Resource": "*"
       },
       {
-        "Action": [
-          "ssm:GetParameter"
-        ],
-        "Effect": "Allow",
-        "Resource": "arn:aws:ssm:eu-central-1:${data.aws_caller_identity.current.account_id}:parameter/innovatech/db/*" # alle parameters met /innovatech/db/ als pad wordt toegestaan om te zien en gebruiken (db cred)
+        Effect = "Allow" # dit zorgt er voor dat de flask application de parameters kan ophalen uit de parameter store zodat hij de juiste client id en secret kan gebruiken voor cognito
+        Action = ["ssm:GetParameter"]
+        Resource = [
+          "arn:aws:ssm:eu-central-1:${data.aws_caller_identity.current.account_id}:parameter/innovatech/db/*",
+          "arn:aws:ssm:eu-central-1:${data.aws_caller_identity.current.account_id}:parameter/innovatech/cognito/*",
+          "arn:aws:ssm:eu-central-1:${data.aws_caller_identity.current.account_id}:parameter/innovatech/flask/*",
+          "arn:aws:ssm:eu-central-1:${data.aws_caller_identity.current.account_id}:parameter/innovatech/github/*"
+        ]
       }
     ]
   })

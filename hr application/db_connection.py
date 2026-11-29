@@ -33,7 +33,7 @@ def offboard_employee(user_name):
     connection = get_connection()
     cursor = connection.cursor()
     cursor.execute(
-        "DELETE FROM employees WHERE name = %s",
+        "DELETE FROM employees WHERE name = %s", # we verwijderen de medewerker uit de db op basis van hun naam
         (user_name,)
     )
     connection.commit()  # opslaan
