@@ -113,7 +113,6 @@ def onboard():
     groups = session.get("groups", [])
     if "hr" not in groups and "admin" not in groups:
         abort(403)
-        
     if request.method == "POST":
         employee_password = create_password() # we genereren een random wachtwoord voor de nieuwe medewerker
         name = request.form.get("name", "").strip()

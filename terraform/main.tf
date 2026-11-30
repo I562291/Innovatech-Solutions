@@ -764,11 +764,25 @@ resource "aws_security_group" "application_sg"{ # security group for the central
     self = true
   }
 
+  egress { # the workers can communicate with the control plane on port 6443
+    from_port = 6443 # control plane port
+    to_port   = 6443
+    protocol  = "tcp"
+    self      = true
+}
+
   ingress { # so that the control plane can communicate with the workers via agents using port 10250
     from_port = 10250 # agent port
     to_port = 10250
     protocol = "tcp"
     self = true
+  }
+
+  egress { # so that the workers can communicate with the control plane via agents using port 10250
+    from_port = 10250 # agent port
+    to_port   = 10250
+    protocol  = "tcp"
+    self      = true
   }
 
   egress { # application -> database
@@ -777,20 +791,6 @@ resource "aws_security_group" "application_sg"{ # security group for the central
     protocol = "tcp"
     cidr_blocks = ["10.0.7.0/24", "10.0.8.0/24"]
   }
-
-  egress { # the workers can communicate with the control plane on port 6443
-    from_port = 6443 # control plane port
-    to_port   = 6443
-    protocol  = "tcp"
-    self      = true
-}
-
-egress {
-  from_port = 10250 # agent port
-  to_port   = 10250
-  protocol  = "tcp"
-  self      = true
-}
 
 }
 
@@ -1413,32 +1413,6 @@ resource "aws_autoscaling_group" "vpn_asg" {
   }
 }
 
-resource "aws_launch_template" "application_ec2" {
-  name_prefix   = "application_ec2-"
-  image_id      = data.aws_ssm_parameter.ec2_ami.value
-  instance_type = "t3.micro"
-  key_name      = aws_key_pair.vpn_key.key_name
-  update_default_version = true
-
-  iam_instance_profile {
-    arn = aws_iam_instance_profile.vpn_ssm_instance_profile.arn
-  }
-
-  network_interfaces {
-    associate_public_ip_address = false
-    security_groups             = [aws_security_group.application_sg.id]
-    delete_on_termination       = true
-  }
-
-  block_device_mappings {
-    device_name = "/dev/xvda"
-    ebs {
-      volume_size = 20
-      volume_type = "gp2"
-    }
-  }
-}
-
 resource "aws_launch_template" "vpn_ec2" {
   name_prefix   = "vpn_ec2-"
   image_id      = data.aws_ssm_parameter.ec2_ami.value
@@ -1884,7 +1858,7 @@ resource "aws_autoscaling_group" "control_plane_asg" {
   name                = "control-plane-asg"
   vpc_zone_identifier = [aws_subnet.application_subnet1.id, aws_subnet.application_subnet2.id]
   desired_capacity    = 1
-  max_size            = 2
+  max_size            = 1
   min_size            = 1
   force_delete        = true
 
@@ -1910,9 +1884,12 @@ resource "aws_autoscaling_group" "control_plane_asg" {
 resource "aws_launch_template" "control_plane_ec2" {
   name_prefix   = "control_plane_ec2-"
   image_id      = data.aws_ssm_parameter.ec2_ami.value
-  instance_type = "t3.micro"
+  instance_type = "t3a.small"
   key_name      = aws_key_pair.vpn_key.key_name
   update_default_version = true 
+  iam_instance_profile {
+    arn = aws_iam_instance_profile.control_plane_instance_profile.arn
+  }
 
   vpc_security_group_ids = [aws_security_group.application_sg.id]
 
@@ -1923,6 +1900,116 @@ resource "aws_launch_template" "control_plane_ec2" {
       volume_type = "gp2"
     }
   }
+  user_data = base64encode(<<-EOF
+                #!/bin/bash
+                set -e
+                dnf update -y
+                dnf install -y git awscli rsyslog wget
+                TOKEN=$(aws ssm get-parameter --name /innovatech/k3s/token --with-decryption --query Parameter.Value --output text --region eu-central-1)
+
+                curl -sfL https://get.k3s.io | K3S_TOKEN="$TOKEN" sh -s - server --tls-san control-plane.innovatech.internal
+
+                wget https://github.com/prometheus/node_exporter/releases/download/v1.9.1/node_exporter-1.9.1.linux-amd64.tar.gz
+                tar -xzf node_exporter-1.9.1.linux-amd64.tar.gz
+                mv node_exporter-1.9.1.linux-amd64/node_exporter /usr/local/bin/node_exporter
+
+                cat <<'NODEEXPORTER' > /etc/systemd/system/node_exporter.service
+                [Unit]
+                Description=Prometheus Node Exporter
+                After=network.target
+
+                [Service]
+                ExecStart=/usr/local/bin/node_exporter
+                Restart=always
+
+                [Install]
+                WantedBy=multi-user.target
+                NODEEXPORTER
+
+                systemctl daemon-reload
+                systemctl enable --now node_exporter
+                systemctl enable rsyslog --now
+
+                cat >> /etc/rsyslog.conf <<'RESOLV'
+                *.* @@grafana.innovatech.internal:514
+                RESOLV
+                systemctl restart rsyslog
+
+                DNSTOKEN=$(curl -sS -X PUT http://169.254.169.254/latest/api/token \
+                  -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
+                PRIVATE_IP=$(curl -sS \
+                  -H "X-aws-ec2-metadata-token: $DNSTOKEN" \
+                  http://169.254.169.254/latest/meta-data/local-ipv4)
+                cat > /tmp/control_plane-dns-change.json <<DNS
+                {
+                  "Comment": "Update control plane record to the current control plane instance",
+                  "Changes": [{
+                    "Action": "UPSERT",
+                    "ResourceRecordSet": {
+                      "Name": "control-plane.innovatech.internal",
+                      "Type": "A",
+                      "TTL": 60,
+                      "ResourceRecords": [{"Value": "$PRIVATE_IP"}]
+                    }
+                  }]
+                }
+                DNS
+                aws route53 change-resource-record-sets \
+                  --hosted-zone-id ${aws_route53_zone.internal_dns_zone.zone_id} \
+                  --change-batch file:///tmp/control_plane-dns-change.json \
+                  --region eu-central-1
+
+              EOF
+              )
+}
+
+resource "aws_iam_role" "control_plane_role" {
+  name = "control-plane-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Service = "ec2.amazonaws.com"
+        }
+        Action = "sts:AssumeRole"
+      }
+    ]
+  })
+}
+
+resource "aws_iam_policy" "control_plane_policy" {
+  name = "control-plane-policy"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter"]
+        Resource = [
+          "arn:aws:ssm:eu-central-1:${data.aws_caller_identity.current.account_id}:parameter/innovatech/k3s/token"
+        ]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["route53:ChangeResourceRecordSets"]
+        Resource = aws_route53_zone.internal_dns_zone.arn
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "control_plane_policy_attachment" {
+  role       = aws_iam_role.control_plane_role.name
+  policy_arn = aws_iam_policy.control_plane_policy.arn
+}
+
+resource "aws_iam_instance_profile" "control_plane_instance_profile" {
+  name = "control-plane-instance-profile"
+  role = aws_iam_role.control_plane_role.name
 }
 
 # application asg ----------------------------------------------------------------------------------------------
@@ -1958,7 +2045,7 @@ resource "aws_autoscaling_group" "node_workers_asg" {
 resource "aws_launch_template" "node_workers_ec2" {
   name_prefix   = "node_workers_ec2-"
   image_id      = data.aws_ssm_parameter.ec2_ami.value
-  instance_type = "t3.micro"
+  instance_type = "t3a.small"
   key_name      = aws_key_pair.vpn_key.key_name
   update_default_version = true 
 
@@ -1975,6 +2062,47 @@ resource "aws_launch_template" "node_workers_ec2" {
       volume_type = "gp2"
     }
   }
+  user_data = base64encode(<<-EOF
+                #!/bin/bash
+                set -e
+                until timeout 2 bash -c '</dev/tcp/control-plane.innovatech.internal/6443'; do
+                  echo "Waiting for control plane to be ready..."
+                  sleep 5
+                done
+                dnf update -y
+                dnf install -y git awscli rsyslog wget
+
+                TOKEN=$(aws ssm get-parameter --name /innovatech/k3s/token --with-decryption --query Parameter.Value --output text --region eu-central-1)
+
+                curl -sfL https://get.k3s.io | K3S_URL="https://control-plane.innovatech.internal:6443" K3S_TOKEN="$TOKEN" sh -
+
+                wget https://github.com/prometheus/node_exporter/releases/download/v1.9.1/node_exporter-1.9.1.linux-amd64.tar.gz
+                tar -xzf node_exporter-1.9.1.linux-amd64.tar.gz
+                mv node_exporter-1.9.1.linux-amd64/node_exporter /usr/local/bin/node_exporter
+
+                cat <<'NODEEXPORTER' > /etc/systemd/system/node_exporter.service
+                [Unit]
+                Description=Prometheus Node Exporter
+                After=network.target
+
+                [Service]
+                ExecStart=/usr/local/bin/node_exporter
+                Restart=always
+
+                [Install]
+                WantedBy=multi-user.target
+                NODEEXPORTER
+
+                systemctl daemon-reload
+                systemctl enable --now node_exporter
+                systemctl enable rsyslog --now
+
+                cat >> /etc/rsyslog.conf <<'RESOLV'
+                *.* @@grafana.innovatech.internal:514
+                RESOLV
+                systemctl restart rsyslog
+              EOF
+              )
 }
 
 resource "aws_iam_role" "node_workers_role" {
@@ -2008,10 +2136,9 @@ resource "aws_iam_policy" "node_workers_policy" {
                     "cognito-idp:AdminRemoveUserFromGroup",
                     "cognito-idp:AdminUpdateUserAttributes", # dit is bedoelt om de node workers de mogelijkheid te geven om gebruikers te beheren in de cognito user pool als dat nodig is
                     "cognito-idp:AdminListGroupsForUser",
-                    "cognito-idp:ListUserPools", # so that the node workers can automatically find the userpool id and use it through boto3
                     "cognito-idp:AdminSetUserPassword"
         ]
-        "Resource": "*"
+        Resource = aws_cognito_user_pool.cognito_user_pool.arn
       },
       {
         Effect = "Allow" # dit zorgt er voor dat de flask application de parameters kan ophalen uit de parameter store zodat hij de juiste client id en secret kan gebruiken voor cognito
@@ -2020,7 +2147,9 @@ resource "aws_iam_policy" "node_workers_policy" {
           "arn:aws:ssm:eu-central-1:${data.aws_caller_identity.current.account_id}:parameter/innovatech/db/*",
           "arn:aws:ssm:eu-central-1:${data.aws_caller_identity.current.account_id}:parameter/innovatech/cognito/*",
           "arn:aws:ssm:eu-central-1:${data.aws_caller_identity.current.account_id}:parameter/innovatech/flask/*",
-          "arn:aws:ssm:eu-central-1:${data.aws_caller_identity.current.account_id}:parameter/innovatech/github/*"
+          "arn:aws:ssm:eu-central-1:${data.aws_caller_identity.current.account_id}:parameter/innovatech/github/*",
+          "arn:aws:ssm:eu-central-1:${data.aws_caller_identity.current.account_id}:parameter/innovatech/k3s/token"
+
         ]
       }
     ]
