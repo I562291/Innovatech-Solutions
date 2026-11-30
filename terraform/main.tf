@@ -2166,6 +2166,10 @@ resource "aws_iam_instance_profile" "node_workers_instance_profile" {
   role = aws_iam_role.node_workers_role.name
 }
 
+resource "aws_ecr_repository" "hr_application" { # hiermee maken we de ecr repo aan voor de hr application
+  name = "hr-application"
+}
+
 resource "aws_cognito_user_pool" "cognito_user_pool" {
   name = "innovatech-user-pool"
   deletion_protection = "INACTIVE" # Ensures 'terraform destroy' cleanly wipes all users
