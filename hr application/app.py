@@ -2,7 +2,8 @@ from flask import Flask, abort, redirect, render_template, request, url_for, ses
 import db_connection, json, urllib.request
 import boto3
 from authlib.integrations.flask_client import OAuth
-# import ipaddress: ik gadit gebruiken om te checken of een ip adress daadwekrelijk een ip adress is.
+import secrets
+import ipaddress
 
 git_token = boto3.client('ssm', region_name='eu-central-1').get_parameter(Name='/innovatech/github/token', WithDecryption=True)['Parameter']['Value']
 client = boto3.client('cognito-idp', region_name='eu-central-1') # hiermee kan ik admin handelingen doen via cognito
@@ -39,18 +40,14 @@ def get_session_secret():
     )
     return response['Parameter']['Value']
 
-def get_default_password(): # dit is normaal gesproken niet veilig, maar omdat er geen requirements zijn voor wachtwoorden hou ik dit simpel in dit project.
-    response = ssm_client.get_parameter(
-        Name='/innovatech/cognito/password',
-        WithDecryption=True
-    )
-    return response['Parameter']['Value']
+def create_password():
+    return secrets.token_urlsafe(16) + "Aa1!" # wachtword genereren die voldoet aan policy.
+
 
 USER_POOL_ID = get_user_pool_id() # we slaan het userpool id op in een variabele zodat we het later kunnen gebruiken bij het aanmaken van een gebruiker en het toevoegen aan de juiste groep. 
 CLIENT_ID = get_cognito_client_id()
 CLIENT_SECRET = get_cognito_client_secret()
 SESSION_SECRET = get_session_secret()
-DEFAULT_PASSWORD = get_default_password()
 
 app = Flask(__name__)
 app.secret_key = SESSION_SECRET
@@ -118,6 +115,7 @@ def onboard():
         abort(403)
         
     if request.method == "POST":
+        employee_password = create_password() # we genereren een random wachtwoord voor de nieuwe medewerker
         name = request.form.get("name", "").strip()
         role = request.form.get("role", "").strip()
         ip_address = request.form.get("ip", "").strip()
@@ -126,7 +124,7 @@ def onboard():
             
         client.admin_create_user(UserPoolId=USER_POOL_ID, Username=name) # hier maken we een nieuwe gebruiker aan in cognito
         client.admin_add_user_to_group(UserPoolId=USER_POOL_ID, Username=name, GroupName=role) # hiermee voegen we de gebruiker toe aan de juiste groep in Cognito op basis van hun rol.
-        client.admin_set_user_password(UserPoolId=USER_POOL_ID, Username=name, Password=DEFAULT_PASSWORD, Permanent=True) # we zetten het wachtwoord van de gebruiker op een standaard wachtwoord zodat ze kunnen inloggen.
+        client.admin_set_user_password(UserPoolId=USER_POOL_ID, Username=name, Password=employee_password, Permanent=True) # we zetten het wachtwoord van de gebruiker op een random gegenereerd wachtwoord zodat ze kunnen inloggen.
 
         try:
             db_connection.onboard_employee(name, role, ip_address)
@@ -136,9 +134,9 @@ def onboard():
             trigger_github_workflow(ip_address) # trigger de workflow, voor de return zodat hij niet stopt als de db functie niet werkt.
         except Exception as e:
             abort(500, description=f"Error triggering GitHub workflow: {str(e)}")
-        if "admin" in groups: # als admin de role is dan geef admin page terug, anders geef hr page terug.
-            return redirect(url_for("admin"))
-        return redirect(url_for("hr"))
+
+        confirmation_url = url_for("admin") if "admin" in groups else url_for("hr")
+        return render_template("confirmation.html", name=name, employee_password=employee_password, role=role, ip_address=ip_address, confirmation_url=confirmation_url)
 
     return render_template("onboard.html")
 
@@ -161,7 +159,7 @@ def offboard():
             client.admin_delete_user(UserPoolId=USER_POOL_ID, Username=name)
         except Exception as e: 
             abort(500, description=f"Error deleting user from Cognito: {str(e)}")
-        
+            
         if "admin" in groups:
             return redirect(url_for("admin"))
         return redirect(url_for("hr"))
