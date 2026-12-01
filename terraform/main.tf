@@ -707,6 +707,13 @@ resource "aws_security_group" "application_sg"{ # security group for the central
     security_groups = [aws_security_group.hr_alb_SG.id]
   }
 
+  ingress { # kube state metrics die luistert op 30081 (nodeport)
+    from_port       = 30081
+    to_port         = 30081
+    protocol        = "tcp"
+    security_groups = [aws_security_group.monitoring_sg.id]
+  }
+
   ingress {
     from_port   = 8472
     to_port     = 8472
@@ -1912,6 +1919,9 @@ resource "aws_launch_template" "control_plane_ec2" {
                 git clone --depth 1 --branch main https://github.com/I562291/Innovatech-Solutions.git /opt/innovatech
 
                 /usr/local/bin/k3s kubectl apply -f "/opt/innovatech/hr application/deployment.yaml"
+                git clone --depth 1 --branch v2.17.0 https://github.com/kubernetes/kube-state-metrics.git /opt/kube-state-metrics
+
+                /usr/local/bin/k3s kubectl apply -f /opt/kube-state-metrics/examples/standard/
 
                 wget https://github.com/prometheus/node_exporter/releases/download/v1.9.1/node_exporter-1.9.1.linux-amd64.tar.gz
                 tar -xzf node_exporter-1.9.1.linux-amd64.tar.gz
@@ -1937,6 +1947,17 @@ resource "aws_launch_template" "control_plane_ec2" {
                 cat >> /etc/rsyslog.conf <<'RESOLV'
                 *.* @@grafana.innovatech.internal:514
                 RESOLV
+
+                cat > /etc/rsyslog.d/kubernetes.conf <<'CONFIG'
+                module(load="imfile")
+
+                input(type="imfile"
+                      File="/var/log/containers/*.log"
+                      Tag="kubernetes:"
+                      Severity="info"
+                      Facility="local0")
+                CONFIG
+
                 systemctl restart rsyslog
 
                 DNSTOKEN=$(curl -sS -X PUT http://169.254.169.254/latest/api/token \
@@ -1965,6 +1986,15 @@ resource "aws_launch_template" "control_plane_ec2" {
 
               EOF
               )
+  tag_specifications {
+  resource_type = "instance"
+
+  tags = {
+    Project = "innovatech_solutions"
+    Name    = "Control Plane"
+    Role    = "control-plane"
+  }
+}
 }
 
 resource "aws_iam_role" "control_plane_role" {
@@ -2123,9 +2153,28 @@ resource "aws_launch_template" "node_workers_ec2" {
                 cat >> /etc/rsyslog.conf <<'RESOLV'
                 *.* @@grafana.innovatech.internal:514
                 RESOLV
+
+                cat > /etc/rsyslog.d/kubernetes.conf <<'CONFIG'
+                module(load="imfile")
+
+                input(type="imfile"
+                      File="/var/log/containers/*.log"
+                      Tag="kubernetes:"
+                      Severity="info"
+                      Facility="local0")
+                CONFIG
                 systemctl restart rsyslog
               EOF
               )
+  tag_specifications {
+  resource_type = "instance"
+
+  tags = {
+    Project = "innovatech_solutions"
+    Name    = "Worker Node"
+    Role    = "node-worker"
+  }
+}
 }
 
 resource "aws_iam_role" "node_workers_role" {
@@ -2343,4 +2392,22 @@ resource "aws_db_instance" "mysql" {
 resource "aws_db_subnet_group" "mysql_subnet_group" {
   name       = "mysql-subnet-group"
   subnet_ids = [aws_subnet.Database_subnet1.id, aws_subnet.Database_subnet2.id]
+}
+
+resource "aws_iam_user" "IT_user" { # we maken een test IAM user aan
+  name = "it-operator"
+}
+
+resource "aws_iam_group" "IT_usergroup" { # we maken een test group aan voor de IT user
+  name = "IT-Operators"
+}
+
+resource "aws_iam_group_policy_attachment" "operator_policy" { # we koppelen een policy aan de group
+  group      = aws_iam_group.IT_usergroup.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonEC2ReadOnlyAccess" # dit is een managed policy van AWS die read-only toegang geeft tot EC2 resources
+}
+
+resource "aws_iam_user_group_membership" "operator_membership" { # een membership resource om de user in de group te zetten
+  user   = aws_iam_user.IT_user.name
+  groups = [aws_iam_group.IT_usergroup.name]
 }

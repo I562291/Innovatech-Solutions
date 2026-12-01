@@ -37,6 +37,21 @@ spec:
       targetPort: http-web-svc
       nodePort: 30080
 ---
+apiVersion: v1 # SVC Kube-state-metrics
+kind: Service
+metadata:
+  name: kube-state-metrics-nodeport
+  namespace: kube-system
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: kube-state-metrics
+  ports:
+    - protocol: TCP
+      port: 8080
+      targetPort: 8080
+      nodePort: 30081
+---
 apiVersion: apps/v1 # Deployment Backend pod
 kind: Deployment
 metadata:

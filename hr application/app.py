@@ -4,6 +4,7 @@ import boto3
 from authlib.integrations.flask_client import OAuth
 import secrets
 import ipaddress
+import logging # zodat we kunnen loggen wat er gebeurt in de applicatie (auditlogs requirement)
 
 git_token = boto3.client('ssm', region_name='eu-central-1').get_parameter(Name='/innovatech/github/token', WithDecryption=True)['Parameter']['Value']
 client = boto3.client('cognito-idp', region_name='eu-central-1') # hiermee kan ik admin handelingen doen via cognito
@@ -50,6 +51,7 @@ CLIENT_SECRET = get_cognito_client_secret()
 SESSION_SECRET = get_session_secret()
 
 app = Flask(__name__)
+app.logger.setLevel(logging.INFO) # we zetten de logging level op INFO zodat we kunnen loggen wat er gebeurt in de applicatie (auditlogs requirement)
 app.secret_key = SESSION_SECRET
 oauth = OAuth(app)
 
@@ -133,7 +135,8 @@ def onboard():
             trigger_github_workflow(ip_address) # trigger de workflow, voor de return zodat hij niet stopt als de db functie niet werkt.
         except Exception as e:
             abort(500, description=f"Error triggering GitHub workflow: {str(e)}")
-
+            
+        app.logger.info(f"Employee {name} created, enrollment triggered") # we loggen dat er een nieuwe medewerker is aangemaakt en dat de workflow is getriggerd.
         confirmation_url = url_for("admin") if "admin" in groups else url_for("hr")
         return render_template("confirmation.html", name=name, employee_password=employee_password, role=role, ip_address=ip_address, confirmation_url=confirmation_url)
 
@@ -159,6 +162,8 @@ def offboard():
         except Exception as e: 
             abort(500, description=f"Error deleting user from Cognito: {str(e)}")
             
+        app.logger.info(f"Employee {name} offboarded successfully") # we loggen dat er een medewerker is verwijderd uit de database en uit Cognito.
+        
         if "admin" in groups:
             return redirect(url_for("admin"))
         return redirect(url_for("hr"))
