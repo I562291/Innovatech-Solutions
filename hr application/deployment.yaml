@@ -35,6 +35,7 @@ spec:
     - protocol: TCP
       port: 80
       targetPort: http-web-svc
+      nodePort: 30080
 ---
 apiVersion: apps/v1 # Deployment Backend pod
 kind: Deployment
@@ -74,3 +75,142 @@ spec:
     - protocol: TCP
       port: 5000
       targetPort: http-api-svc
+
+---
+apiVersion: networking.k8s.io/v1 # network policy for frontend and backend pods (default deny all)
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values:
+          - frontend
+          - backend
+  policyTypes:
+    - Ingress
+    - Egress
+
+---
+apiVersion: networking.k8s.io/v1 # network policy for frontend pod (allow ingress from alb)
+kind: NetworkPolicy
+metadata:
+  name: allow-frontend-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app: frontend
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 80
+
+---
+apiVersion: networking.k8s.io/v1 # network policy for frontend pod (allow egress to backend)
+kind: NetworkPolicy
+metadata:
+  name: allow-frontend-egress
+spec:
+  podSelector:
+    matchLabels:
+      app: frontend
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: backend
+      ports:
+        - protocol: TCP
+          port: 5000
+
+---
+apiVersion: networking.k8s.io/v1 # network policy for backend pod (allow ingress from frontend)
+kind: NetworkPolicy
+metadata:
+  name: allow-backend-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app: backend
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: frontend
+      ports:
+        - protocol: TCP
+          port: 5000
+
+---
+apiVersion: networking.k8s.io/v1 # network policy for backend pod (allow egress to database)
+kind: NetworkPolicy
+metadata:
+  name: allow-backend-database
+spec:
+  podSelector:
+    matchLabels:
+      app: backend
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.0.7.0/24
+        - ipBlock:
+            cidr: 10.0.8.0/24
+      ports:
+        - protocol: TCP
+          port: 3306
+
+---
+apiVersion: networking.k8s.io/v1 # network policy for frontend and backend pods (allow egress to DNS)
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values:
+          - frontend
+          - backend
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+
+---
+apiVersion: networking.k8s.io/v1 # network policy for backend pod (allow egress to external HTTPS)
+kind: NetworkPolicy
+metadata:
+  name: allow-backend-https
+spec:
+  podSelector:
+    matchLabels:
+      app: backend
+  policyTypes:
+    - Egress
+  egress:
+    - ports:
+        - protocol: TCP
+          port: 443

@@ -700,10 +700,10 @@ resource "aws_security_group" "soar_sg" {
 resource "aws_security_group" "application_sg"{ # security group for the central HR application
   vpc_id = aws_vpc.vpc_innovatech_solutions.id
 
-  ingress { # for hr application (loadbalancer --> application)
-    from_port   = 80
-    to_port     = 80
-    protocol    = "tcp"
+  ingress { # omdat de frontend bereikbaar is op poort 30080 (nodeport)
+    from_port       = 30080
+    to_port         = 30080
+    protocol        = "tcp"
     security_groups = [aws_security_group.hr_alb_SG.id]
   }
 
@@ -805,8 +805,8 @@ resource "aws_security_group" "hr_alb_SG"{
   }
 
   egress {
-    from_port   = 80
-    to_port     = 80
+    from_port   = 30080
+    to_port     = 30080
     protocol    = "tcp"
     cidr_blocks = ["10.0.11.0/24", "10.0.12.0/24"]
   }
@@ -912,7 +912,7 @@ resource "aws_lb" "hr_ALB" {
 resource "aws_lb_target_group" "hr_alb_tg" { # eerst komt het verkeer via de loadbalancer van poort 443, en dan wordt poort 80 gebruikt om het verkeer door te sturen naar mijn HR system
   name        = "hr-alb-tg"
   target_type = "instance"
-  port        = 80
+  port        = 30080
   protocol    = "HTTP"
   vpc_id      = aws_vpc.vpc_innovatech_solutions.id
 
