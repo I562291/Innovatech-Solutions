@@ -122,7 +122,7 @@ jobs:
   instance-refresh:
     name: Refresh webserver and SOAR instances
     runs-on: self-hosted
-    needs: [terraform, test-and-push, soar-push, hr-application-push]
+    needs: [terraform, test-and-push, soar-push]
 
     steps:
       - name: Refresh webserver instances
@@ -140,17 +140,6 @@ jobs:
         run: |
           aws autoscaling start-instance-refresh \
             --auto-scaling-group-name soar-asg \
-            --strategy Rolling \
-            --preferences '{
-              "MinHealthyPercentage": 50,
-              "InstanceWarmup": 60,
-              "SkipMatching": false
-            }'
-
-      - name: Refresh HR application instances
-        run: |
-          aws autoscaling start-instance-refresh \
-            --auto-scaling-group-name hr-application-asg \
             --strategy Rolling \
             --preferences '{
               "MinHealthyPercentage": 50,
