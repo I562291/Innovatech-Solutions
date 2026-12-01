@@ -1909,6 +1909,10 @@ resource "aws_launch_template" "control_plane_ec2" {
 
                 curl -sfL https://get.k3s.io | K3S_TOKEN="$TOKEN" sh -s - server --tls-san control-plane.innovatech.internal
 
+                git clone --depth 1 --branch main https://github.com/I562291/Innovatech-Solutions.git /opt/innovatech
+
+                /usr/local/bin/k3s kubectl apply -f "/opt/innovatech/hr application/deployment.yaml"
+
                 wget https://github.com/prometheus/node_exporter/releases/download/v1.9.1/node_exporter-1.9.1.linux-amd64.tar.gz
                 tar -xzf node_exporter-1.9.1.linux-amd64.tar.gz
                 mv node_exporter-1.9.1.linux-amd64/node_exporter /usr/local/bin/node_exporter
@@ -2091,7 +2095,7 @@ resource "aws_launch_template" "node_workers_ec2" {
                       - get-credentials
                 CREDCONFIG
 
-                curl -sfL https://get.k3s.io | K3S_URL="https://control-plane.innovatech.internal:6443" K3S_TOKEN="$TOKEN" sh -s --node-label workload=app --kubelet-arg=image-credential-provider-config=/opt/ecr/config/config.yaml --kubelet-arg=image-credential-provider-bin-dir=/opt/ecr/bin
+                curl -sfL https://get.k3s.io | K3S_URL="https://control-plane.innovatech.internal:6443" K3S_TOKEN="$TOKEN" sh -s - agent --node-label workload=app --kubelet-arg=image-credential-provider-config=/opt/ecr/config/config.yaml --kubelet-arg=image-credential-provider-bin-dir=/opt/ecr/bin
 
 
 
