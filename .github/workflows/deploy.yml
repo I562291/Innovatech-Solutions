@@ -93,6 +93,32 @@ jobs:
       - name: Push SOAR image
         run: docker push 050670385147.dkr.ecr.eu-central-1.amazonaws.com/soar_container_registry:latest
 
+  hr-application-push:
+    name: Build and push HR application images
+    runs-on: self-hosted
+    needs: terraform
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Login to ECR
+        run: |
+          aws ecr get-login-password --region eu-central-1 \
+          | docker login --username AWS --password-stdin 050670385147.dkr.ecr.eu-central-1.amazonaws.com
+
+      - name: Build frontend image
+        run: docker build -f "hr application/frontend.Dockerfile" -t 050670385147.dkr.ecr.eu-central-1.amazonaws.com/hr-application:frontend "hr application"
+
+      - name: Build backend image
+        run: docker build -f "hr application/backend.Dockerfile" -t 050670385147.dkr.ecr.eu-central-1.amazonaws.com/hr-application:backend "hr application"
+
+      - name: Push frontend image
+        run: docker push 050670385147.dkr.ecr.eu-central-1.amazonaws.com/hr-application:frontend
+
+      - name: Push backend image
+        run: docker push 050670385147.dkr.ecr.eu-central-1.amazonaws.com/hr-application:backend
+
   instance-refresh:
     name: Refresh webserver and SOAR instances
     runs-on: self-hosted

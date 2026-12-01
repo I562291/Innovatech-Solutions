@@ -2149,9 +2149,21 @@ resource "aws_iam_policy" "node_workers_policy" {
           "arn:aws:ssm:eu-central-1:${data.aws_caller_identity.current.account_id}:parameter/innovatech/flask/*",
           "arn:aws:ssm:eu-central-1:${data.aws_caller_identity.current.account_id}:parameter/innovatech/github/*",
           "arn:aws:ssm:eu-central-1:${data.aws_caller_identity.current.account_id}:parameter/innovatech/k3s/token"
-
         ]
-      }
+      },
+      {
+        Effect = "Allow" # dit is nodig zodat de SOAR server de container kan pullen uit de ECR registry
+        Action = [
+          "ecr:GetAuthorizationToken",
+          "ecr:BatchCheckLayerAvailability",
+          "ecr:GetDownloadUrlForLayer",
+          "ecr:BatchGetImage"
+        ]
+        Resource = [
+          aws_ecr_repository.soar_container_registry.arn,
+          "*"
+        ]
+      },
     ]
   })
 }
