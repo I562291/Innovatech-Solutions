@@ -12,6 +12,8 @@ spec:
       labels:
         app: frontend
     spec:
+      nodeSelector:
+        workload: app # in dit geval is de meegegven label app
       containers:
       - name: frontend
         imagePullPolicy: Always
@@ -39,8 +41,6 @@ kind: Deployment
 metadata:
   name: backend-app
 spec:
-  nodeSelector:
-    kubernetes.io/hostname: 
   replicas: 2
   selector:
     matchLabels:
@@ -50,6 +50,8 @@ spec:
       labels:
         app: backend
     spec:
+      nodeSelector:
+        workload: app # in dit geval is de meegegven label app
       containers:
       - name: backend
         imagePullPolicy: Always

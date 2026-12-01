@@ -2074,7 +2074,7 @@ resource "aws_launch_template" "node_workers_ec2" {
 
                 TOKEN=$(aws ssm get-parameter --name /innovatech/k3s/token --with-decryption --query Parameter.Value --output text --region eu-central-1)
 
-                curl -sfL https://get.k3s.io | K3S_URL="https://control-plane.innovatech.internal:6443" K3S_TOKEN="$TOKEN" sh -
+                curl -sfL https://get.k3s.io | K3S_URL="https://control-plane.innovatech.internal:6443" K3S_TOKEN="$TOKEN" sh -s --node-label workload=app
 
                 wget https://github.com/prometheus/node_exporter/releases/download/v1.9.1/node_exporter-1.9.1.linux-amd64.tar.gz
                 tar -xzf node_exporter-1.9.1.linux-amd64.tar.gz
