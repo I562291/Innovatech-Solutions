@@ -2074,7 +2074,26 @@ resource "aws_launch_template" "node_workers_ec2" {
 
                 TOKEN=$(aws ssm get-parameter --name /innovatech/k3s/token --with-decryption --query Parameter.Value --output text --region eu-central-1)
 
-                curl -sfL https://get.k3s.io | K3S_URL="https://control-plane.innovatech.internal:6443" K3S_TOKEN="$TOKEN" sh -s --node-label workload=app
+                mkdir -p /opt/ecr/bin /opt/ecr/config
+                wget -O /opt/ecr/bin/ecr-credential-provider https://storage.googleapis.com/k8s-staging-provider-aws/releases/v1.30.2/linux/amd64/ecr-credential-provider-linux-amd64
+                chmod 755 /opt/ecr/bin/ecr-credential-provider
+
+                cat <<'CREDCONFIG' > /opt/ecr/config/config.yaml
+                apiVersion: kubelet.config.k8s.io/v1
+                kind: CredentialProviderConfig
+                providers:
+                  - name: ecr-credential-provider
+                    matchImages:
+                      - "*.dkr.ecr.*.amazonaws.com"
+                    defaultCacheDuration: "12h"
+                    apiVersion: credentialprovider.kubelet.k8s.io/v1
+                    args:
+                      - get-credentials
+                CREDCONFIG
+
+                curl -sfL https://get.k3s.io | K3S_URL="https://control-plane.innovatech.internal:6443" K3S_TOKEN="$TOKEN" sh -s --node-label workload=app --kubelet-arg=image-credential-provider-config=/opt/ecr/config/config.yaml --kubelet-arg=image-credential-provider-bin-dir=/opt/ecr/bin
+
+
 
                 wget https://github.com/prometheus/node_exporter/releases/download/v1.9.1/node_exporter-1.9.1.linux-amd64.tar.gz
                 tar -xzf node_exporter-1.9.1.linux-amd64.tar.gz
