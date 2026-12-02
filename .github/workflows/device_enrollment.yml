@@ -72,7 +72,7 @@ jobs:
       - name: Add device to Prometheus targets
         run: |
           if ! grep -qF "\"$DEVICE_IP:9100\"" monitoring/prometheus.yml; then
-            echo "          - \"$DEVICE_IP:9100\"" >> monitoring/prometheus.yml
+            printf '\n          - "%s:9100"\n' "$DEVICE_IP" >> monitoring/prometheus.yml
 
             git config user.name "github-actions"
             git config user.email "github-actions@users.noreply.github.com"
