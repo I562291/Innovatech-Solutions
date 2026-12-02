@@ -1891,7 +1891,7 @@ resource "aws_autoscaling_group" "control_plane_asg" {
 resource "aws_launch_template" "control_plane_ec2" {
   name_prefix   = "control_plane_ec2-"
   image_id      = data.aws_ssm_parameter.ec2_ami.value
-  instance_type = "t3a.small"
+  instance_type = "t3.small"
   key_name      = aws_key_pair.vpn_key.key_name
   update_default_version = true 
   iam_instance_profile {
@@ -2079,7 +2079,7 @@ resource "aws_autoscaling_group" "node_workers_asg" {
 resource "aws_launch_template" "node_workers_ec2" {
   name_prefix   = "node_workers_ec2-"
   image_id      = data.aws_ssm_parameter.ec2_ami.value
-  instance_type = "t3a.small"
+  instance_type = "t3.small"
   key_name      = aws_key_pair.vpn_key.key_name
   update_default_version = true 
 
