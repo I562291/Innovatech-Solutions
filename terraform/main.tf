@@ -1222,7 +1222,7 @@ resource "aws_autoscaling_group" "monitoring_asg" {
 resource "aws_launch_template" "monitoring_ec2" {
   name_prefix   = "monitoring_ec2-"
   image_id      = data.aws_ssm_parameter.ec2_ami.value
-  instance_type = "t3.micro" # t3.micro free tier. We can always expand ec2 during expansion.
+  instance_type = "t3.small" # t3.micro free tier. We can always expand ec2 during expansion.
   key_name = aws_key_pair.vpn_key.key_name
   update_default_version = true
 
