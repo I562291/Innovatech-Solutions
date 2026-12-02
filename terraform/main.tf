@@ -2109,7 +2109,7 @@ resource "aws_launch_template" "node_workers_ec2" {
                 TOKEN=$(aws ssm get-parameter --name /innovatech/k3s/token --with-decryption --query Parameter.Value --output text --region eu-central-1)
 
                 mkdir -p /opt/ecr/bin /opt/ecr/config
-                wget -O /opt/ecr/bin/ecr-credential-provider https://storage.googleapis.com/k8s-staging-provider-aws/releases/v1.30.2/linux/amd64/ecr-credential-provider-linux-amd64
+                wget -O /opt/ecr/bin/ecr-credential-provider https://storage.googleapis.com/k8s-artifacts-prod/binaries/cloud-provider-aws/v1.31.0/linux/amd64/ecr-credential-provider-linux-amd64
                 chmod 755 /opt/ecr/bin/ecr-credential-provider
 
                 cat <<'CREDCONFIG' > /opt/ecr/config/config.yaml
