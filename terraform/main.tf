@@ -959,9 +959,13 @@ resource "aws_lb_listener" "hr_alb_listener" {
 resource "aws_route53_record" "hr_application_record" {
   zone_id = aws_route53_zone.internal_dns_zone.zone_id
   name    = "hr"
-  type    = "CNAME"
-  ttl     = 60 # na 60 seconden wordt de DNS naam vernieuwd
-  records = [aws_lb.hr_ALB.dns_name]
+  type    = "A"
+
+  alias {
+    name                   = aws_lb.hr_ALB.dns_name
+    zone_id                = aws_lb.hr_ALB.zone_id
+    evaluate_target_health = false
+  }
 }
 
 # --------------------------------------------------------------------------------------------------------
