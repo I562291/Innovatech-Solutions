@@ -2175,6 +2175,12 @@ resource "aws_launch_template" "node_workers_ec2" {
     Role    = "node-worker"
   }
 }
+
+  metadata_options { # hiermee zorgen we ervoor dat de node workers de metadata service kunnen gebruiken om hun instance id op te halen zodat ze hun elastic ip kunnen associëren
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 2
+  }
 }
 
 resource "aws_iam_role" "node_workers_role" {

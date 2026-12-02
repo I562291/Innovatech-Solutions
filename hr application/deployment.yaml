@@ -185,6 +185,13 @@ spec:
         - protocol: TCP
           port: 3306
 
+    - to:
+        - ipBlock:
+            cidr: 169.254.169.254/32
+      ports:
+        - protocol: TCP
+          port: 80
+
 ---
 apiVersion: networking.k8s.io/v1 # network policy for frontend and backend pods (allow egress to DNS)
 kind: NetworkPolicy
