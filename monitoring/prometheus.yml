@@ -45,6 +45,17 @@ scrape_configs:
       - source_labels: [__meta_ec2_tag_Role]
         regex: control-plane|node-worker
         action: keep
+        
+  - job_name: "kubernetes-state" # hiermee 
+    ec2_sd_configs:
+      - region: eu-central-1
+        port: 30081
+
+    relabel_configs:
+      - source_labels: [__meta_ec2_tag_Role]
+        regex: control-plane
+        action: keep
+
 
   - job_name: "employees"
     static_configs:
