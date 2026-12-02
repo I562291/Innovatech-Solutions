@@ -1921,7 +1921,7 @@ resource "aws_launch_template" "control_plane_ec2" {
                 /usr/local/bin/k3s kubectl apply -f "/opt/innovatech/hr application/deployment.yaml"
                 git clone --depth 1 --branch v2.17.0 https://github.com/kubernetes/kube-state-metrics.git /opt/kube-state-metrics
 
-                /usr/local/bin/k3s kubectl apply -f /opt/kube-state-metrics/examples/standard/
+                /usr/local/bin/k3s kubectl apply -k /opt/kube-state-metrics/examples/standard/
 
                 wget https://github.com/prometheus/node_exporter/releases/download/v1.9.1/node_exporter-1.9.1.linux-amd64.tar.gz
                 tar -xzf node_exporter-1.9.1.linux-amd64.tar.gz
